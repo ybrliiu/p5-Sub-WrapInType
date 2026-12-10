@@ -23,6 +23,7 @@ my $ReturnTypes     = $TypeConstraint | ArrayRef[$TypeConstraint];
 my $Options         = Dict[
   skip_invocant => Optional[Bool],
   check         => Optional[Bool],
+  fullname      => Optional[Str],
 ];
 my $DEFAULT_OPTIONS = +{
   skip_invocant => 0,
@@ -76,10 +77,22 @@ sub new {
 
 sub _create_typed_code {
   my ($class, $params_types, $return_types, $code, $options) = @_;
+
+  my $on_die_for_params = sub {
+    my $e = shift;
+    if ( $e->isa('Error::TypeTiny::WrongNumberOfParameters') ) {
+      $e = (ref $e)->new(
+        ( map { $_ => $e->$_ } qw( minimum maximum got context stack_trace ) ),
+        exists $options->{fullname} ? ( target => $options->{fullname} ) : (),
+      );
+    }
+    $e->throw();
+  };
+
   my $params_types_checker =
-      ref $params_types eq 'ARRAY' ? signature(positional => $params_types)
-    : ref $params_types eq 'HASH'  ? signature(named => [%$params_types], bless => 0)
-    :                                signature(positional => [$params_types]);
+      ref $params_types eq 'ARRAY' ? signature(positional => $params_types, on_die => $on_die_for_params)
+    : ref $params_types eq 'HASH'  ? signature(named => [%$params_types], bless => 0, on_die => $on_die_for_params)
+    :                                signature(positional => [$params_types], on_die => $on_die_for_params);
   my $return_types_checker =
     ref $return_types eq 'ARRAY' ? signature(positional => $return_types)
     :                              signature(positional => [$return_types]);
@@ -193,7 +206,12 @@ EOS
   );
   my ($name, $params_types, $return_types, $code) = $check->(@_);
 
-  _install($name, wrap_sub($params_types, $return_types, $code), scalar caller);
+  my $fullname = scalar caller . '::' . $name;
+  my $options = +{
+    check    => !_is_env_ndebug(),
+    fullname => $fullname,
+  };
+  _install($fullname, __PACKAGE__->new($params_types, $return_types, $code, $options));
 }
 
 sub install_method {
@@ -217,12 +235,17 @@ EOS
   );
   my ($name, $params_types, $return_types, $code) = $check->(@_);
 
-  _install($name, wrap_method($params_types, $return_types, $code), scalar caller);
+  my $fullname = scalar caller . '::' . $name;
+  my $options = +{
+    skip_invocant => 1,
+    check         => !_is_env_ndebug(),
+    fullname      => $fullname,
+  };
+  _install($fullname, __PACKAGE__->new($params_types, $return_types, $code, $options));
 }
 
 sub _install {
-  my ($name, $code, $pkg) = @_;
-  my $fullname = "${pkg}::${name}";
+  my ($fullname, $code) = @_;
   {
     no strict 'refs';
     *{$fullname} = $code;
