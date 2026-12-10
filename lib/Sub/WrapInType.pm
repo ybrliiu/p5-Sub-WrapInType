@@ -7,6 +7,8 @@ use Class::InsideOut qw( register readonly id );
 use Types::Standard -types;
 use Type::Params qw( signature );
 use Sub::Util qw( set_subname );
+use Error::TypeTiny::WrongNumberOfParameters::ReturnValue;
+use Error::TypeTiny::Assertion::ReturnValue;
 use namespace::autoclean;
 
 our $VERSION = '0.08';
@@ -93,9 +95,27 @@ sub _create_typed_code {
       ref $params_types eq 'ARRAY' ? signature(positional => $params_types, on_die => $on_die_for_params)
     : ref $params_types eq 'HASH'  ? signature(named => [%$params_types], bless => 0, on_die => $on_die_for_params)
     :                                signature(positional => [$params_types], on_die => $on_die_for_params);
+
+  my $on_die_for_return_types = sub {
+    my $e = shift;
+    if ( $e->isa('Error::TypeTiny::WrongNumberOfParameters') ) {
+      $e = Error::TypeTiny::WrongNumberOfParameters::ReturnValue->new(
+        ( map { $_ => $e->$_ } qw( minimum maximum got context stack_trace ) ),
+        exists $options->{fullname} ? ( target => $options->{fullname} ) : (),
+      );
+    }
+    elsif ( $e->isa('Error::TypeTiny::Assertion') ) {
+      $e = Error::TypeTiny::Assertion::ReturnValue->new(
+        ( map { $_ => $e->$_ } qw( type value varname attribute_step attribute_name context stack_trace ) ),
+        exists $options->{fullname} ? ( target => $options->{fullname} ) : (),
+      );
+    }
+    $e->throw();
+  };
+
   my $return_types_checker =
-    ref $return_types eq 'ARRAY' ? signature(positional => $return_types)
-    :                              signature(positional => [$return_types]);
+    ref $return_types eq 'ARRAY' ? signature(positional => $return_types, on_die => $on_die_for_return_types)
+    :                              signature(positional => [$return_types], on_die => $on_die_for_return_types);
 
   if ( ref $return_types eq 'ARRAY' ) {
     if ( $options->{skip_invocant} ) {
