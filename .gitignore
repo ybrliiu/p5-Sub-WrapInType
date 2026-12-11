@@ -10,6 +10,8 @@
 /.carton/
 /local/
 /.carmel/
+cpanfile.snapshot
+.perl-version
 
 nytprof.out
 nytprof/
