@@ -11,7 +11,7 @@ use Error::TypeTiny::WrongNumberOfParameters::ReturnValue;
 use Error::TypeTiny::Assertion::ReturnValue;
 use namespace::autoclean;
 
-our $VERSION = '0.08';
+our $VERSION = '0.09';
 our @EXPORT  = qw( wrap_sub wrap_method install_sub install_method );
 
 readonly params    => my %params;
